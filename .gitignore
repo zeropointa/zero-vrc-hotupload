@@ -1,0 +1,25 @@
+# Build and test scratch output
+.build/
+.tests/
+.tests-*/
+tmp/
+tmp-uiqa/
+*.pdb
+*.obj
+
+# Build outputs — regenerate with build.ps1
+/ZeroUploader.exe
+/tools/HotswapTool.exe
+/tools/PreflightTool.exe
+/tools/WorldPreflightTool.exe
+/tools/WorldSignTool.exe
+
+# ...but xz.exe is a prebuilt third-party binary and must ship
+!/tools/xz.exe
+
+# Runtime state, logs and cached work directories
+_runtime/logs/
+_runtime/work/
+_runtime/preflight-reports/
+_runtime/ui-lang.txt
+_runtime/*.json

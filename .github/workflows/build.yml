@@ -1,0 +1,54 @@
+name: build
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  managed:
+    name: managed build (windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        shell: pwsh
+        run: |
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          if (-not (Test-Path -LiteralPath $csc)) { throw "csc.exe not found at $csc" }
+          Write-Host "csc: $csc"
+          Write-Host "pwsh: $($PSVersionTable.PSVersion)"
+
+      # The prebuilt native libraries are committed under tools/, so the managed
+      # targets can be compiled without a MinGW toolchain.
+      - name: Build managed targets
+        shell: pwsh
+        run: ./build.ps1 -ManagedOnly
+
+      # Every suite under tests/ is self-contained and writes only inside the
+      # checkout, so no Unity install and no fixtures are required.
+      - name: Run test suites
+        shell: pwsh
+        run: ./tests/run-all.ps1
+
+      - name: Report build outputs
+        if: always()
+        shell: pwsh
+        run: |
+          Get-ChildItem -Path . -Filter *.exe -File | Select-Object Name, Length | Format-Table -AutoSize | Out-String | Write-Host
+
+      # The unsigned output is what a signing service (SignPath, Azure Trusted
+      # Signing) consumes. See sign.yml for the signing half.
+      - name: Upload unsigned build
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-build
+          path: |
+            ZeroUploader.exe
+            tools/*.exe
+            tools/*.dll
+          if-no-files-found: error

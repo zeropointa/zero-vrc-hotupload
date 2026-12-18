@@ -1,0 +1,77 @@
+name: sign
+
+# Manual one-shot: build, hand the unsigned binaries to SignPath, download the
+# signed copies back. Nothing here runs on a normal push.
+#
+# Repository secrets (set once SignPath approves the project):
+#   SIGNPATH_API_TOKEN         - CI token from the SignPath dashboard
+#   SIGNPATH_ORGANIZATION_ID   - organization GUID shown in the dashboard
+#
+# SignPath dashboard setup (Project > Settings):
+#   project slug        zero-vrc-hotupload
+#   signing policy slug release-signing
+#   artifact config     zip  (selects which files inside the uploaded zip get signed)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sign:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build managed targets
+        shell: pwsh
+        run: ./build.ps1 -ManagedOnly
+
+      - name: Package for signing
+        shell: pwsh
+        run: |
+          $stage = Join-Path $PWD 'stage'
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          Copy-Item ZeroUploader.exe $stage
+          Copy-Item tools\*.exe $stage -ErrorAction SilentlyContinue
+          Copy-Item tools\*.dll $stage -ErrorAction SilentlyContinue
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath unsigned.zip -Force
+          Get-Item unsigned.zip | Select-Object Name, Length | Format-Table -AutoSize
+
+      - name: Upload unsigned package
+        id: unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-package
+          path: unsigned.zip
+          if-no-files-found: error
+
+      - name: Submit signing request
+        id: sign
+        uses: signpath/github-action-submit-signing-request@v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: zero-vrc-hotupload
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: zip
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+
+      - name: Verify signature
+        shell: pwsh
+        run: |
+          $signtool = (Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin' -Recurse -Filter signtool.exe |
+            Where-Object { $_.FullName -like '*x64*' } | Select-Object -First 1).FullName
+          Get-ChildItem signed -Recurse -Filter *.exe | ForEach-Object {
+            & $signtool verify /pa /v $_.FullName
+          }
+
+      - name: Upload signed build
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-build
+          path: signed/**
+          if-no-files-found: error
